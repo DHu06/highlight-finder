@@ -1,0 +1,30 @@
+{
+  "name": "highlight-finder",
+  "version": "1.0.0",
+  "description": "Finds highlights in Valorant recordings",
+  "scripts": {
+    "test": "node --test",
+    "detect": "node src/cli.ts",
+    "typecheck": "tsc",
+    "label": "node src/label-cli.ts",
+    "score": "node src/score-cli.ts"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "module",
+  "dependencies": {
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.4.0",
+    "electron": "^45.8.2",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6"
+  },
+  "private": true
+}

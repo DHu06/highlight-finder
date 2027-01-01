@@ -1,0 +1,408 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mark highlights</title>
+<style>
+  /* Kills and highlights use the kill feed's own colours: yellow for your kills, teal for your side. */
+  :root {
+    color-scheme: dark;
+    --desk: #262626; --well: #1b1b1b; --raised: #3a3a3a; --rule: #444;
+    --text: #ececec; --dim: #a9a9a9; --kill: #e5ec72; --mark: #58c4a3; --error: #ff9b8f;
+    --figures: Bahnschrift, "DIN Alternate", "Segoe UI", sans-serif;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; height: 100vh; display: grid;
+    grid-template: "clips stage" minmax(0, 1fr) "desk desk" auto / 208px minmax(0, 1fr);
+    background: var(--desk); color: var(--text); font: 14px/1.4 "Segoe UI", system-ui, sans-serif;
+  }
+
+  #sidebar { grid-area: clips; display: flex; flex-direction: column; min-height: 0; }
+  #sidebar header { display: flex; justify-content: space-between; align-items: baseline; padding: 12px 14px 10px; }
+  h1 { font-size: 14px; font-weight: 600; margin: 0; }
+  #progress { color: var(--dim); font-size: 13px; }
+  #clips { overflow-y: auto; scroll-padding-top: 30px; padding-bottom: 12px; }
+  #clips h2 { position: sticky; top: 0; margin: 0; padding: 8px 14px 4px; background: var(--desk); color: var(--dim); font-size: 12px; font-weight: 400; }
+  #clips button { width: 100%; display: grid; grid-template-columns: 26px 1fr auto; padding: 4px 14px; border-radius: 0; background: none; text-align: left; }
+  #clips button:hover { background: #303030; }
+  #clips button[aria-current="true"] { background: var(--text); color: #1b1b1b; }
+  #clips .number { color: var(--dim); }
+  #clips .number, #clips .when { font-family: var(--figures); font-variant-numeric: tabular-nums; }
+  #clips .when { overflow: hidden; text-overflow: ellipsis; }
+  #clips .state { font-size: 12px; color: var(--dim); align-self: center; }
+  #clips .state.done { color: var(--mark); }
+  #clips button[aria-current="true"] span[class] { color: inherit; }
+  #clips button[aria-current="true"] .state.done { color: inherit; }
+
+  #stage { grid-area: stage; background: var(--well); min-height: 0; display: flex; }
+  video { width: 100%; height: 100%; object-fit: contain; cursor: pointer; }
+
+  #desk { grid-area: desk; padding: 10px 14px 12px; }
+  .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+  .bar .gap { flex: 1; }
+  button { font: inherit; color: var(--text); background: var(--raised); border: 0; border-radius: 3px; padding: 6px 11px; cursor: pointer; }
+  button:hover { background: #484848; }
+  :focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+  #clips button:focus-visible { outline-offset: -2px; }
+  #play { min-width: 104px; text-align: left; }
+  #finish { background: var(--text); color: #1b1b1b; font-weight: 600; }
+  #finish:hover { background: #fff; }
+  #start.active { background: var(--mark); color: #10251e; }
+  kbd { font: 12px var(--figures); opacity: .65; margin-left: 7px; }
+  #time { font: 20px/1 var(--figures); font-variant-numeric: tabular-nums; margin: 0 14px 0 8px; min-width: 128px; }
+  #time span { color: var(--dim); font-size: 14px; }
+  #volume { width: 84px; accent-color: var(--text); margin: 0 10px 0 6px; }
+  label { color: var(--dim); display: flex; align-items: center; }
+
+  #tracks { display: grid; grid-template-columns: 78px minmax(0, 1fr); margin: 12px 0 10px; }
+  #names { display: grid; grid-template-rows: 20px 30px 38px; row-gap: 2px; color: var(--dim); font-size: 13px; align-items: center; }
+  #timeline { position: relative; display: grid; grid-template-rows: 20px 30px 38px; row-gap: 2px; cursor: pointer; touch-action: none; user-select: none; }
+  .lane { position: relative; background: var(--well); overflow: hidden; }
+  #ruler { position: relative; font: 12px/14px var(--figures); color: var(--dim); }
+  #ruler span { position: absolute; top: 0; bottom: 0; border-left: 1px solid var(--rule); padding-left: 4px; }
+  #kills i { position: absolute; top: 0; bottom: 0; width: 3px; margin-left: -1px; background: var(--kill); }
+  #killNote { position: absolute; left: 10px; line-height: 30px; color: var(--dim); }
+  #highlights i { position: absolute; top: 3px; bottom: 3px; min-width: 3px; background: var(--mark); }
+  #highlights i.open { opacity: .5; }
+  #head { position: absolute; top: 0; bottom: 0; width: 1px; background: #fff; pointer-events: none; }
+  #head::before { content: ""; position: absolute; top: 0; left: -5px; border: 5.5px solid transparent; border-top: 8px solid #fff; border-bottom: 0; }
+
+  #foot { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 20px; min-height: 28px; padding-left: 78px; }
+  #message { margin: 0; color: var(--dim); }
+  #message.error { color: var(--error); }
+  #marks { display: contents; list-style: none; }
+  #marks li { display: flex; align-items: baseline; }
+  #marks button { background: none; padding: 3px 5px; }
+  #marks button:hover { text-decoration: underline; }
+  #marks .range { font-family: var(--figures); font-variant-numeric: tabular-nums; color: var(--mark); }
+  #marks .remove { color: var(--dim); font-size: 13px; }
+
+  @media (max-width: 760px) {
+    body { grid-template: "stage" minmax(0, 1fr) "desk" auto "clips" 160px / minmax(0, 1fr); }
+    #names { display: none; }
+    #tracks { grid-template-columns: minmax(0, 1fr); }
+    #foot { padding-left: 0; }
+  }
+</style>
+</head>
+<body>
+<nav id="sidebar" aria-label="Clips">
+  <header><h1>Clips</h1><div id="progress"></div></header>
+  <div id="clips"></div>
+</nav>
+<div id="stage"><video id="video" preload="auto"></video></div>
+<main id="desk">
+  <div class="bar">
+    <button id="play">Play</button>
+    <div id="time"></div>
+    <button id="start">Start highlight<kbd>S</kbd></button>
+    <button id="end">End highlight<kbd>E</kbd></button>
+    <div class="gap"></div>
+    <label>Volume<input id="volume" type="range" min="0" max="1" step="0.05" value="1"></label>
+    <button id="full">Full screen<kbd>F</kbd></button>
+    <button id="finish">Done, next clip<kbd>N</kbd></button>
+  </div>
+  <div id="tracks">
+    <div id="names"><span></span><span>Your kills</span><span>Highlights</span></div>
+    <div id="timeline" role="slider" tabindex="0" aria-label="Position in clip" aria-valuemin="0">
+      <div id="ruler"></div>
+      <div id="kills" class="lane"></div>
+      <div id="highlights" class="lane"></div>
+      <div id="head"></div>
+    </div>
+  </div>
+  <div id="foot">
+    <ul id="marks"></ul>
+    <p id="message" role="status"></p>
+  </div>
+</main>
+<script type="module">
+  const $ = (id) => document.getElementById(id);
+  const video = $('video');
+  const clips = await (await fetch('/clips')).json();
+  const kills = []; // Per clip: a list of times once read, or null if reading failed.
+  let current = 0;
+  let openStart = null;
+  let saving = Promise.resolve();
+  let finishing = false;
+  const STOPPED = 'The label command has stopped. Start it again, then reload this page.';
+
+  const clock = (s) => `${Math.floor(s / 60)}:${(s % 60).toFixed(1).padStart(4, '0')}`;
+  const round = (s) => Math.round(s * 10) / 10;
+
+  function make(tag, className, text) {
+    const element = document.createElement(tag);
+    if (className) element.className = className;
+    if (text !== undefined) element.textContent = text;
+    return element;
+  }
+
+  function say(text, isError = false) {
+    $('message').textContent = text;
+    $('message').classList.toggle('error', isError);
+  }
+
+  // One save at a time, so an older save can never overwrite a newer one. Resolves to whether it worked.
+  function save(index) {
+    const { done, highlights } = clips[index];
+    const body = JSON.stringify({ done, highlights });
+    saving = saving.then(async () => {
+      try {
+        const response = await fetch(`/labels/${index}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body });
+        if (!response.ok) throw new Error((await response.json()).error);
+        return true;
+      } catch (error) {
+        say(error instanceof TypeError ? `Not saved. ${STOPPED}` : `Not saved: ${error.message}`, true);
+        return false;
+      }
+    });
+    drawList();
+    drawMarks();
+    return saving;
+  }
+
+  /** Medal puts the date and time in its file names. Other files are listed by name. */
+  function recorded(name) {
+    const parts = /(20\d\d)(\d\d)(\d\d)(\d\d)(\d\d)\d{5}\.\w+$/.exec(name);
+    if (!parts) return { day: 'Other clips', when: name };
+    const [, year, month, day, hour, minute] = parts;
+    const date = new Date(year, month - 1, day);
+    return {
+      day: date.toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' }),
+      when: `${hour}:${minute}`,
+    };
+  }
+
+  const rows = [];
+  let lastDay;
+  clips.forEach((clip, i) => {
+    const { day, when } = recorded(clip.name);
+    if (day !== lastDay) $('clips').append(make('h2', '', day));
+    lastDay = day;
+    const button = make('button');
+    const state = make('span', 'state');
+    button.append(make('span', 'number', i + 1), make('span', 'when', when), state);
+    button.title = clip.name;
+    button.onclick = () => { if (!finishing) open(i); };
+    $('clips').append(button);
+    rows.push({ button, state });
+  });
+
+  function drawList() {
+    $('progress').textContent = `${clips.filter((clip) => clip.done).length} of ${clips.length} done`;
+    clips.forEach(({ done, highlights: { length } }, i) => {
+      const { button, state } = rows[i];
+      button.setAttribute('aria-current', i === current);
+      state.className = done ? 'state done' : 'state';
+      state.textContent = done ? (length ? `${length} marked` : 'none') : length ? `${length} so far` : '';
+    });
+  }
+
+  const place = (seconds) => `${(100 * seconds) / video.duration}%`;
+
+  function block(start, end) {
+    const element = make('i');
+    element.style.left = place(start);
+    element.style.width = place(end - start);
+    return element;
+  }
+
+  function drawHead() {
+    const now = video.currentTime;
+    const total = video.duration || 0;
+    $('time').replaceChildren(clock(now), make('span', '', ` / ${clock(total)}`));
+    $('timeline').setAttribute('aria-valuemax', total);
+    $('timeline').setAttribute('aria-valuenow', round(now));
+    $('timeline').setAttribute('aria-valuetext', clock(now));
+    $('head').style.left = total ? place(now) : 0;
+    const growing = $('highlights').querySelector('.open');
+    if (growing && total) growing.style.width = place(Math.max(0, now - openStart));
+  }
+
+  function drawTimeline() {
+    drawHead();
+    $('start').classList.toggle('active', openStart !== null);
+    $('ruler').replaceChildren();
+    $('highlights').replaceChildren();
+    drawKills();
+    if (!video.duration) return;
+
+    const step = [1, 2, 5, 10, 15, 30, 60, 120, 300, 600].find((s) => video.duration / s <= 12) ?? 1200;
+    for (let s = 0; s < video.duration - step / 3; s += step) {
+      const tick = make('span', '', `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`);
+      tick.style.left = place(s);
+      $('ruler').append(tick);
+    }
+    $('highlights').append(...clips[current].highlights.map((h) => block(h.start, h.end)));
+    if (openStart !== null) {
+      const growing = block(openStart, Math.max(openStart, video.currentTime));
+      growing.className = 'open';
+      $('highlights').append(growing);
+    }
+  }
+
+  function drawKills() {
+    const found = kills[current];
+    if (found?.length) {
+      $('kills').replaceChildren(...(video.duration ? found : []).map((time) => {
+        const tick = make('i');
+        tick.style.left = place(time);
+        return tick;
+      }));
+      $('kills').title = `Kills at ${found.map(clock).join(', ')}`;
+      return;
+    }
+    $('kills').title = '';
+    const note = make('span', '', found === undefined ? 'Reading the kill feed…'
+      : found === null ? 'Could not read the kill feed in this clip.' : 'No kills found.');
+    note.id = 'killNote';
+    $('kills').replaceChildren(note);
+  }
+
+  async function loadKills(index) {
+    if (kills[index]) return;
+    kills[index] = undefined;
+    try {
+      const response = await fetch(`/kills/${index}`);
+      kills[index] = response.ok ? await response.json() : null;
+    } catch {
+      kills[index] = null;
+    }
+    if (index === current) drawKills();
+  }
+
+  function drawMarks() {
+    drawTimeline();
+    $('marks').replaceChildren(...clips[current].highlights.map((h) => {
+      const jump = make('button', 'range', `${clock(h.start)} – ${clock(h.end)}`);
+      jump.title = 'Play this highlight';
+      jump.onclick = () => { video.currentTime = h.start; video.play(); };
+      const remove = make('button', 'remove', 'Remove');
+      remove.setAttribute('aria-label', `Remove highlight ${jump.textContent}`);
+      remove.onclick = () => {
+        clips[current].highlights = clips[current].highlights.filter((other) => other !== h);
+        say('Removed.');
+        save(current);
+      };
+      const item = make('li');
+      item.append(jump, remove);
+      return item;
+    }));
+  }
+
+  function open(index) {
+    current = index;
+    openStart = null;
+    video.src = `/video/${index}`;
+    video.play().catch(() => {});
+    say('Press S where a highlight starts and E where it ends. No highlight here? Press N.');
+    drawList();
+    drawMarks();
+    // Read the next clip too, so its kills are ready by the time it opens.
+    loadKills(index).then(() => { if (index === current && index + 1 < clips.length) loadKills(index + 1); });
+    rows[index].button.scrollIntoView({ block: 'nearest' });
+  }
+
+  function start() {
+    openStart = round(video.currentTime);
+    say(`Highlight started at ${clock(openStart)}. Press E where it ends.`);
+    drawTimeline();
+  }
+
+  function end() {
+    const stop = round(video.currentTime);
+    if (openStart === null) return say('Press S first to set where the highlight starts.', true);
+    if (stop <= openStart) return say('The end has to be after the start.', true);
+    const clip = clips[current];
+    if (clip.highlights.some((h) => openStart < h.end && stop > h.start)) {
+      return say('That overlaps a highlight you already marked. Remove the old one first.', true);
+    }
+    clip.highlights = [...clip.highlights, { start: openStart, end: stop }].sort((a, b) => a.start - b.start);
+    openStart = null;
+    say('');
+    save(current);
+  }
+
+  async function finish() {
+    if (finishing) return;
+    if (openStart !== null) return say('You started a highlight but did not end it. Press E first.', true);
+    const clip = clips[current];
+    const wasDone = clip.done;
+    finishing = true;
+    clip.done = true;
+    const saved = await save(current);
+    finishing = false;
+    if (!saved) {
+      clip.done = wasDone;
+      drawList();
+      return;
+    }
+    const later = clips.findIndex((clip, i) => i > current && !clip.done);
+    const next = later === -1 ? clips.findIndex((clip) => !clip.done) : later;
+    if (next === -1) { video.pause(); say('All clips are done. Run the score command next.'); }
+    else open(next);
+  }
+
+  const seek = (seconds) => { video.currentTime = Math.min(video.duration || 0, Math.max(0, video.currentTime + seconds)); };
+  const toggle = () => { if (video.paused) video.play().catch(() => {}); else video.pause(); };
+  const fullScreen = () => { if (document.fullscreenElement) document.exitFullscreen(); else video.requestFullscreen().catch(() => {}); };
+
+  $('play').onclick = toggle;
+  video.onclick = toggle;
+  $('start').onclick = start;
+  $('end').onclick = end;
+  $('finish').onclick = finish;
+  $('full').onclick = fullScreen;
+  $('volume').oninput = () => { video.volume = $('volume').value; };
+
+  function scrub(event) {
+    const box = $('timeline').getBoundingClientRect();
+    const share = Math.min(1, Math.max(0, (event.clientX - box.left) / box.width));
+    if (video.duration) video.currentTime = share * video.duration;
+  }
+  $('timeline').onpointerdown = (event) => { $('timeline').setPointerCapture(event.pointerId); scrub(event); };
+  $('timeline').onpointermove = (event) => { if ($('timeline').hasPointerCapture(event.pointerId)) scrub(event); };
+
+  // After a mouse click, give the space bar back to play and pause.
+  addEventListener('click', (event) => { if (event.detail > 0) event.target.closest('button')?.blur(); });
+
+  const keys = {
+    s: start, e: end, n: finish, f: fullScreen,
+    ArrowLeft: () => seek(-2), ArrowRight: () => seek(2), ' ': toggle,
+  };
+  // Capture, so the browser's own shortcuts don't also run.
+  addEventListener('keydown', (event) => {
+    if (event.ctrlKey || event.altKey || event.metaKey) return;
+    const action = keys[event.key.length === 1 ? event.key.toLowerCase() : event.key];
+    if (!action || (event.key === ' ' && event.target.tagName === 'BUTTON')) return;
+    if (event.target === $('volume') && event.key.startsWith('Arrow')) return;
+    if (event.repeat && !event.key.startsWith('Arrow')) return;
+    event.preventDefault();
+    event.stopPropagation();
+    action();
+  }, true);
+
+  function drawPlay() {
+    $('play').replaceChildren(video.paused ? 'Play' : 'Pause', make('kbd', '', 'Space'));
+  }
+  function follow() {
+    drawHead();
+    if (!video.paused) requestAnimationFrame(follow);
+  }
+  video.addEventListener('play', () => { drawPlay(); follow(); });
+  video.addEventListener('pause', drawPlay);
+  for (const name of ['timeupdate', 'seeked']) video.addEventListener(name, drawHead);
+  for (const name of ['loadedmetadata', 'durationchange', 'emptied']) video.addEventListener(name, drawTimeline);
+  video.addEventListener('error', async () => {
+    const running = await fetch('/clips').then((response) => response.ok, () => false);
+    say(running ? 'This browser can’t play the clip. Try Chrome or Edge; HEVC clips may need the HEVC Video Extension.' : STOPPED, true);
+  });
+
+  drawPlay();
+  const first = clips.findIndex((clip) => !clip.done);
+  open(first === -1 ? 0 : first);
+</script>
+</body>
+</html>

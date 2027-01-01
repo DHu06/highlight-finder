@@ -9,13 +9,14 @@ const { values, positionals } = parseArgs({
   allowPositionals: true,
   options: {
     top: { type: 'string', default: '5' },
+    tall: { type: 'boolean', default: false },
     output: { type: 'string', default: 'montage.mp4' },
   },
 });
 
 const top = Number(values.top);
 if (positionals.length === 0 || !Number.isInteger(top) || top < 1) {
-  console.error('Usage: npm run montage -- <video or folder>... [--top 5] [--output montage.mp4]');
+  console.error('Usage: npm run montage -- <video or folder>... [--top 5] [--tall] [--output montage.mp4]');
   process.exit(1);
 }
 if (existsSync(values.output)) {
@@ -35,5 +36,5 @@ if (parts.length === 0) {
 for (const { file, start, end, reasons } of parts) {
   console.log(`${basename(file)}  ${start.toFixed(1)}-${end.toFixed(1)}s  ${reasons.join('; ')}`);
 }
-await makeMontage(parts, values.output);
+await makeMontage(parts, values.output, { shape: values.tall ? 'tall' : 'wide' });
 console.log(`\nSaved ${values.output}`);

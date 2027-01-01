@@ -6,6 +6,7 @@ import { after, before, test } from 'node:test';
 import type { Result } from '../src/core/analyze.ts';
 import { run } from '../src/core/audio.ts';
 import type { Highlight } from '../src/core/detect.ts';
+import { FEED } from '../src/core/killfeed.ts';
 import { makeMontage } from '../src/core/montage.ts';
 import { pickBest } from '../src/core/pick.ts';
 
@@ -37,9 +38,9 @@ async function probe(file: string) {
   return { video: streams[0], audio: streams[1], count: streams.length, seconds: Number(format.duration) };
 }
 
-/** The colour in the middle of the picture at a moment. */
-const colourAt = (file: string, time: number) => output('ffmpeg', [
-  '-v', 'error', '-ss', String(time), '-i', file, '-frames:v', '1', '-vf', 'crop=2:2,scale=1:1',
+/** The colour at a moment and place, by default the middle of the picture. */
+const colourAt = (file: string, time: number, place = '(iw-2)/2:(ih-2)/2') => output('ffmpeg', [
+  '-v', 'error', '-ss', String(time), '-i', file, '-frames:v', '1', '-vf', `crop=2:2:${place},scale=1:1`,
   '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-']);
 
 test('joins parts of different recordings in order, with sound throughout', async () => {
@@ -49,7 +50,7 @@ test('joins parts of different recordings in order, with sound throughout', asyn
     { file: path('red.mp4'), start: 1, end: 2.5 },
     { file: path('blue silent.mp4'), start: 0, end: 1 },
     { file: path('red.mp4'), start: 2, end: 3 },
-  ], target, (done) => steps.push(done));
+  ], target, { onProgress: (done) => steps.push(done) });
   const { video, audio, count, seconds } = await probe(target);
   assert.deepEqual([video.width, video.height, video.avg_frame_rate, count], [1920, 1080, '60/1', 2]);
   assert.ok(Math.abs(seconds - 3.5) < 0.1, `lasts ${seconds}`);
@@ -59,6 +60,24 @@ test('joins parts of different recordings in order, with sound throughout', asyn
     const colour = await colourAt(target, time);
     assert.ok(colour[channel]! > 150 && colour[2 - channel]! < 80, `${time}s is ${[...colour]}`);
   }
+});
+
+test('a tall montage shows the kill feed above the middle of the game', async () => {
+  // Green where the kill feed is, blue elsewhere at the sides, red in the middle.
+  const { x, y, width, height } = FEED;
+  await run('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=blue:size=1920x1080:rate=30:duration=1',
+    '-vf', `drawbox=560:0:800:1080:red:fill,drawbox=${x}:${y}:${width}:${height}:green:fill`,
+    '-c:v', 'libx264', '-preset', 'ultrafast', path('layout.mp4')], () => {});
+  const target = path('tall.mp4');
+  await makeMontage([{ file: path('layout.mp4'), start: 0, end: 1 }], target, { shape: 'tall' });
+  const { video } = await probe(target);
+  assert.deepEqual([video.width, video.height], [1080, 1920]);
+  const strongest = async (place: string) => {
+    const colour = [...await colourAt(target, 0.5, place)];
+    return ['red', 'green', 'blue'][colour.indexOf(Math.max(...colour))];
+  };
+  assert.deepEqual(await Promise.all(['10:10', '1060:430', '20:1200', '1060:1200', '540:470'].map(strongest)),
+    ['green', 'green', 'red', 'red', 'red']);
 });
 
 test('never replaces a recording, or anything else when it fails', async () => {

@@ -1,7 +1,7 @@
 {
   "name": "highlight-finder",
   "version": "1.0.0",
-  "description": "Finds highlights in Valorant recordings",
+  "description": "Finds the best moments in Valorant recordings by reading the kill feed",
   "scripts": {
     "test": "node --test",
     "detect": "node src/cli.ts",
@@ -9,9 +9,7 @@
     "label": "node src/label-cli.ts",
     "score": "node src/score-cli.ts"
   },
-  "keywords": [],
-  "author": "",
-  "license": "ISC",
+  "author": "DHu06",
   "type": "module",
   "dependencies": {
     "react": "^19.3.1",
@@ -26,5 +24,12 @@
     "typescript": "^7.1.2",
     "vite": "^8.4.6"
   },
-  "private": true
+  "private": true,
+  "engines": {
+    "node": ">=26"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/DHu06/highlight-finder.git"
+  }
 }

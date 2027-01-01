@@ -15,6 +15,8 @@ const api = {
   onAnalyzed: listen('analyzed'),
   saveReview: (id, review) => ipcRenderer.send('review', id, review),
   exportCuts: (cuts) => ipcRenderer.invoke('export', cuts),
+  chooseMusic: () => ipcRenderer.invoke('music'),
+  makeMontage: (cuts, look) => ipcRenderer.invoke('montage', cuts, look),
   onExportProgress: listen('export-progress'),
   reveal: (file) => ipcRenderer.invoke('reveal', file),
 };

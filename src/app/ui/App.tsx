@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { Api, Play, Recording } from '../api.ts';
+import type { Shape } from '../../core/montage.ts';
+import type { Api, Exported, Play, Recording } from '../api.ts';
 import { clock, explain, moveEdge, plural, receive, resetEdges, title, toItem, type Item } from './plays.ts';
 import { Timeline } from './Timeline.tsx';
 
@@ -37,7 +38,9 @@ export function App() {
   const [length, setLength] = useState(0);
   const [video, setVideo] = useState<HTMLVideoElement | null>(null);
   const [message, setMessage] = useState({ text: '', isError: false });
-  const [exporting, setExporting] = useState<{ done: number; total: number } | null>(null);
+  const [exporting, setExporting] = useState<{ kind: 'clips' | 'montage'; done: number; total: number } | null>(null);
+  const [shape, setShape] = useState<Shape>('wide');
+  const [music, setMusic] = useState('');
   const [lastExport, setLastExport] = useState('');
   /** Where playback should pause, when only one highlight is playing. */
   const stopAt = useRef<number | null>(null);
@@ -141,14 +144,14 @@ export function App() {
     setLength(0);
   };
 
-  const exportKept = async () => {
+  const save = async (kind: 'clips' | 'montage', total: number, request: () => Promise<Exported | null>) => {
     if (!kept.length || exporting) return;
-    setExporting({ done: 0, total: kept.length });
+    setExporting({ kind, done: 0, total });
     try {
-      const result = await window.api.exportCuts(kept);
+      const result = await request();
       if (result) {
         setLastExport(result.files.at(-1) ?? '');
-        const saved = `Saved ${plural(result.files.length, 'clip')}.`;
+        const saved = kind === 'montage' ? 'Saved the montage.' : `Saved ${plural(result.files.length, 'clip')}.`;
         if (result.errors.length) say(`${saved} ${plural(result.errors.length, 'clip')} failed: ${explain(result.errors[0]!)}`, true);
         else say(saved);
       }
@@ -156,6 +159,15 @@ export function App() {
       say(explain((error as Error).message), true);
     }
     setExporting(null);
+  };
+
+  const exportKept = () => save('clips', kept.length, () => window.api.exportCuts(kept));
+  // Putting the finished parts together is one more step.
+  const makeMontage = () => save('montage', kept.length + 1,
+    () => window.api.makeMontage(kept, { shape, music: music !== '' }));
+  const pickMusic = async () => {
+    const name = await window.api.chooseMusic();
+    if (name) setMusic(name);
   };
 
   const keys: Record<string, () => void> = {
@@ -177,6 +189,7 @@ export function App() {
       if (event.ctrlKey || event.altKey || event.metaKey) return;
       const target = event.target as HTMLElement;
       const arrow = event.key.startsWith('Arrow');
+      if (target.tagName === 'SELECT') return;
       if (target.tagName === 'INPUT' && (target as HTMLInputElement).type === 'range' && arrow) return;
       if (event.key === ' ' && ['BUTTON', 'INPUT'].includes(target.tagName)) return;
       if (event.repeat && !arrow) return;
@@ -285,9 +298,25 @@ export function App() {
         </div>
         <div className="bar">
           <button className="main" disabled={!kept.length || !!exporting} onClick={exportKept}>
-            {exporting ? `Saving ${exporting.done} of ${exporting.total}` : kept.length ? `Export ${plural(kept.length, 'clip')}` : 'Export clips'}
+            {exporting?.kind === 'clips' ? `Saving ${exporting.done} of ${exporting.total}` : kept.length ? `Export ${plural(kept.length, 'clip')}` : 'Export clips'}
           </button>
         </div>
+        <section className="montage" aria-label="Montage">
+          <label>Shape
+            <select value={shape} onChange={(event) => { setShape(event.target.value as Shape); event.target.blur(); }}>
+              <option value="wide">Wide, 16:9</option>
+              <option value="tall">Vertical, 9:16</option>
+            </select>
+          </label>
+          <div>
+            <span>Music</span>
+            <button onClick={pickMusic} title={music}>{music || 'Choose…'}</button>
+            {music && <button onClick={() => setMusic('')}>Remove</button>}
+          </div>
+          <button disabled={!kept.length || !!exporting} onClick={makeMontage}>
+            {exporting?.kind === 'montage' ? `Making montage, ${Math.round((100 * exporting.done) / exporting.total)}%` : 'Make a montage'}
+          </button>
+        </section>
       </aside>
 
       <section className="desk" aria-label="Player">

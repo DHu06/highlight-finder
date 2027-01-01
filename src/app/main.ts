@@ -4,6 +4,7 @@ import { basename, join } from 'node:path';
 import { Readable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import { listVideos } from '../core/analyze.ts';
+import { makeMontage, sameFile, type Shape } from '../core/montage.ts';
 import { isVideo, videoPart } from '../core/video.ts';
 import type { Analyzed, Cut, Exported, Recording, Review } from './api.ts';
 import { exportCut } from './export.ts';
@@ -14,6 +15,14 @@ const path = (relative: string) => fileURLToPath(new URL(relative, import.meta.u
 /** Every recording opened so far. The window only ever sees the index, never a path it could change. */
 const recordings: string[] = [];
 const exported = new Set<string>();
+let music: string | undefined;
+
+/** Turns what the window asked for into a part of a real recording. */
+function checkCut({ id, start, end }: Cut) {
+  const file = recordings[id];
+  if (!file || !(start >= 0 && end > start && Number.isFinite(end))) throw new Error('Invalid clip');
+  return { file, start, end };
+}
 
 // The window plays videos from recording://video/<index>, so it needs no access to the disk.
 protocol.registerSchemesAsPrivileged([
@@ -102,11 +111,11 @@ async function start() {
     });
     if (!folder) return null;
     const result: Exported = { files: [], errors: [] };
-    for (const [i, { id, start, end }] of cuts.entries()) {
-      const source = recordings[id];
+    for (const [i, cut] of cuts.entries()) {
+      const source = recordings[cut.id];
       try {
-        if (!source || !(start >= 0 && end > start && Number.isFinite(end))) throw new Error('Invalid clip');
-        const file = await exportCut(source, start, end, folder);
+        const { file: recording, start, end } = checkCut(cut);
+        const file = await exportCut(recording, start, end, folder);
         exported.add(file);
         result.files.push(file);
       } catch (error) {
@@ -115,6 +124,37 @@ async function start() {
       send('export-progress', i + 1);
     }
     return result;
+  });
+
+  ipcMain.handle('music', async () => {
+    const { filePaths: [file] } = await dialog.showOpenDialog(window, {
+      title: 'Choose music for the montage',
+      properties: ['openFile'],
+      filters: [{ name: 'Music', extensions: ['mp3', 'm4a', 'aac', 'wav', 'flac', 'ogg', 'opus'] }],
+    });
+    if (!file) return null;
+    music = file;
+    return basename(file);
+  });
+
+  ipcMain.handle('montage', async (_event, cuts: Cut[], look: { shape: Shape; music: boolean }): Promise<Exported | null> => {
+    const parts = cuts.map(checkCut);
+    const { filePath } = await dialog.showSaveDialog(window, {
+      title: 'Where should the montage go?',
+      defaultPath: join(app.getPath('videos'), 'Montage.mp4'),
+      filters: [{ name: 'Video', extensions: ['mp4'] }],
+    });
+    if (!filePath) return null;
+    if (recordings.some((file) => sameFile(file, filePath))) {
+      throw new Error('That would replace one of your recordings. Choose another name.');
+    }
+    await makeMontage(parts, filePath, {
+      shape: look.shape === 'tall' ? 'tall' : 'wide',
+      music: look.music ? music : undefined,
+      onProgress: (done) => send('export-progress', done),
+    });
+    exported.add(filePath);
+    return { files: [filePath], errors: [] };
   });
 
   ipcMain.handle('reveal', (_event, file: string) => {

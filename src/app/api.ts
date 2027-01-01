@@ -1,4 +1,5 @@
 import type { Highlight } from '../core/detect.ts';
+import type { Shape } from '../core/montage.ts';
 
 /** What the window and the rest of the app say to each other. */
 export interface Recording {
@@ -49,6 +50,10 @@ export interface Api {
   saveReview(id: number, review: Review): void;
   /** Asks where to save, then saves each cut. Null when the user cancels. */
   exportCuts(cuts: Cut[]): Promise<Exported | null>;
+  /** Asks for a song to play under montages. Returns its name, or null when the user cancels. */
+  chooseMusic(): Promise<string | null>;
+  /** Asks where to save, then joins the cuts into one video. Null when the user cancels. */
+  makeMontage(cuts: Cut[], look: { shape: Shape; music: boolean }): Promise<Exported | null>;
   onExportProgress(listener: (done: number) => void): () => void;
   /** Shows an exported clip in its folder. */
   reveal(file: string): Promise<void>;

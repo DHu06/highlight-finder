@@ -26,12 +26,14 @@ npm start
 ```
 
 Open or drop in recordings, and the app lists the highlights it found, best first. Play them with the up and
-down arrows, move their edges on the timeline, tick the ones you want and export them as clips.
+down arrows, move their edges on the timeline, tick the ones you want and export them as clips, or join them
+into a montage.
 
 - Exports are copied, not re-encoded, so they take about a second and lose no quality. A copy has to begin at
   a full frame, so a clip can start up to 0.4 seconds early.
 - Exported clips keep the full sound mix and leave out the separate voice and mic tracks.
 - Your recordings are never changed.
+- Your ticks and edges are remembered, so a recording you open again is ready at once.
 
 ### The command line
 
@@ -40,7 +42,21 @@ This needs no npm packages, so it runs without `npm install`.
 ```
 npm run detect -- "C:\Medal\Clips\Valorant"    # a folder, or one or more videos
 npm run detect -- match.mp4 --json             # the same, as JSON
+npm run montage -- "C:\Medal\Clips\Valorant" --top 5 --tall --music song.mp3
 ```
+
+### Montages
+
+A montage joins plays from any number of recordings into one video at 60 frames a second, in the order they
+happened. The app uses the plays you ticked. The command picks the best ones itself and saves `montage.mp4`,
+or the name you give with `--output`.
+
+- **Wide** is 1920x1080. **Vertical** is 1080x1920, for Shorts and TikTok. Cropping to that shape would cut off
+  the kill feed in the corner, so it is shown enlarged above the game.
+- **Music** can be any sound file. It is brought to one quiet level, repeats if it is too short and fades out at
+  the end. The game sound stays as loud as it was.
+- Montages are re-encoded, so they take longer than single clips: about 20 seconds for a 49-second one,
+  including finding the plays.
 
 ## How it works
 
@@ -98,7 +114,7 @@ marking comes before any tuning.
 - It ranks plays by the number of kills, so it can't yet tell a great single kill from an ordinary one.
 - The sound fallback is much less reliable than kills.
 - It has been tried on short clips, and on a 40-minute recording made by joining them, but not on a real match.
-- The app doesn't remember your changes after you close it.
+- Vertical montages take the kill feed from the same fixed place, so they need a 16:9 recording too.
 
 ## Development
 
@@ -110,8 +126,8 @@ npm run typecheck
 
 | Path | What it does |
 |---|---|
-| `src/core` | Reading kills and sound, picking plays, comparing with marks |
+| `src/core` | Reading kills and sound, picking plays, making montages, comparing with marks |
 | `src/app` | The desktop app: `main.ts` runs it, `analyzer.ts` reads recordings in its own process, `ui` is the window |
 | `src/label` | The marking page and its local server |
 | `src/*-cli.ts`, `src/cli.ts` | The commands |
-| `test` | Tests, run with Node's built-in test runner |
+| `test` | Tests, run with Node's built-in test runner. The montage tests use the real FFmpeg |

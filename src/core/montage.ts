@@ -47,6 +47,7 @@ const PICTURE: Record<Shape, string> = {
 /**
  * Re-encodes one part to the same size, frame rate and sound format as all the others.
  * Sound stays uncompressed for now, because joining compressed sound leaves tiny gaps.
+ * The target should be a MOV file. Matroska rounds frame times to a millisecond, which makes motion uneven.
  */
 export function partArgs({ file, start, end }: Part, shape: Shape, hasSound: boolean, target: string): string[] {
   const seconds = end - start;
@@ -107,7 +108,7 @@ export async function makeMontage(
         const part = parts[index]!;
         try {
           const hasSound = (await countAudioTracks(part.file)) > 0;
-          await run('ffmpeg', partArgs(part, shape, hasSound, join(folder, `${index}.mkv`)), () => {});
+          await run('ffmpeg', partArgs(part, shape, hasSound, join(folder, `${index}.mov`)), () => {});
         } catch (error) {
           failed = true; // The others would be for nothing.
           throw error;
@@ -121,7 +122,7 @@ export async function makeMontage(
     if (failure) throw failure.reason;
 
     const list = join(folder, 'list.txt');
-    await writeFile(list, parts.map((_, i) => `file ${i}.mkv\n`).join(''));
+    await writeFile(list, parts.map((_, i) => `file ${i}.mov\n`).join(''));
     const whole = join(folder, 'whole.mp4');
     const seconds = parts.reduce((sum, { start, end }) => sum + end - start, 0);
     await run('ffmpeg', joinArgs(list, seconds, music, whole), () => {});

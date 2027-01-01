@@ -80,6 +80,31 @@ test('a tall montage shows the kill feed above the middle of the game', async ()
     ['green', 'green', 'red', 'red', 'red']);
 });
 
+/** Average loudness in dB of part of a file, near one pitch. */
+async function loudness(file: string, from: number, seconds: number, pitch: number): Promise<number> {
+  const sound = await output('ffmpeg', ['-v', 'error', '-ss', String(from), '-t', String(seconds), '-i', file,
+    '-af', `bandpass=f=${pitch}:width_type=h:w=40`, '-ac', '1', '-f', 'f32le', '-']);
+  const samples = new Float32Array(sound.buffer.slice(sound.byteOffset, sound.byteOffset + (sound.length & ~3)));
+  return 10 * Math.log10(samples.reduce((sum, value) => sum + value * value, 0) / samples.length + 1e-12);
+}
+
+test('music repeats under the game sound and fades out, without changing the length', async () => {
+  await run('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'sine=frequency=2000:duration=1.5', path('song.mp3')], () => {});
+  const parts = [{ file: path('red.mp4'), start: 0, end: 4 }, { file: path('red.mp4'), start: 0, end: 4 }];
+  const [plain, mixed] = [path('plain.mp4'), path('mixed.mp4')];
+  await Promise.all([makeMontage(parts, plain), makeMontage(parts, mixed, { music: path('song.mp3') })]);
+  assert.ok(Math.abs((await probe(mixed)).seconds - 8) < 0.1);
+  const [without, early, late, end, gameBefore, gameAfter] = await Promise.all([
+    loudness(plain, 1, 3, 2000), loudness(mixed, 1, 1, 2000), loudness(mixed, 4.5, 1, 2000),
+    loudness(mixed, 7.8, 0.15, 2000), loudness(plain, 1, 3, 440), loudness(mixed, 1, 3, 440),
+  ]);
+  assert.ok(early > without + 20, 'the music can be heard');
+  assert.ok(Math.abs(late - early) < 4, 'it carries on after the song ends');
+  assert.ok(end < early - 10, 'it fades out');
+  assert.ok(Math.abs(gameAfter - gameBefore) < 1, 'the game is as loud as before');
+  await assert.rejects(makeMontage(parts, path('no.mp4'), { music: path('blue silent.mp4') }), /No sound/);
+});
+
 test('never replaces a recording, or anything else when it fails', async () => {
   const red = readFileSync(path('red.mp4'));
   await assert.rejects(makeMontage([{ file: path('red.mp4'), start: 0, end: 1 }], path('red.mp4')), /replace/);

@@ -16,6 +16,8 @@ export type Shape = 'wide' | 'tall';
 
 export interface MontageOptions {
   shape?: Shape;
+  /** A sound file to play quietly under the game. It repeats if it is too short. */
+  music?: string;
   /** Hears how many of the `parts.length + 1` steps are done. */
   onProgress?: (done: number) => void;
 }
@@ -24,6 +26,9 @@ export interface MontageOptions {
 const AT_ONCE = 2;
 /** Just long enough to hide the click where two sounds are cut together. */
 const FADE_SECONDS = 0.08;
+/** Quiet enough to keep shots and voices clear. */
+const MUSIC_LUFS = -24;
+const MUSIC_FADE_SECONDS = 2;
 
 const share = (part: number, whole: number) => (part / whole).toFixed(5);
 /** The kill feed sits outside the middle of the picture, so a tall video shows it enlarged above the game. */
@@ -59,20 +64,38 @@ export function partArgs({ file, start, end }: Part, shape: Shape, hasSound: boo
   ];
 }
 
+/** Puts the finished parts together, with music under them if there is any. */
+function joinArgs(list: string, seconds: number, music: string | undefined, target: string): string[] {
+  const fade = Math.min(MUSIC_FADE_SECONDS, seconds / 2);
+  const mix = [
+    // Songs are mastered at very different levels, so bring them all to the same quiet one.
+    `[1:a:0]loudnorm=I=${MUSIC_LUFS},aresample=48000,aformat=channel_layouts=stereo,` +
+      `afade=t=out:st=${(seconds - fade).toFixed(3)}:d=${fade.toFixed(3)}[music]`,
+    '[0:a:0][music]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.95:level=false[sound]',
+  ].join(';');
+  return [
+    '-v', 'error', '-nostdin', '-f', 'concat', '-i', list,
+    ...(music ? ['-stream_loop', '-1', '-i', music, '-filter_complex', mix] : []),
+    '-map', '0:v:0', '-map', music ? '[sound]' : '0:a:0',
+    '-c:v', 'copy', '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', target,
+  ];
+}
+
 /** Two names for the same file. Windows ignores upper and lower case. */
-function sameFile(a: string, b: string): boolean {
+export function sameFile(a: string, b: string): boolean {
   const [first, second] = [resolve(a), resolve(b)];
   return process.platform === 'win32' ? first.toLowerCase() === second.toLowerCase() : first === second;
 }
 
 /** Joins parts of recordings into one video, in the order given. */
 export async function makeMontage(
-  parts: Part[], target: string, { shape = 'wide', onProgress }: MontageOptions = {},
+  parts: Part[], target: string, { shape = 'wide', music, onProgress }: MontageOptions = {},
 ): Promise<void> {
   if (parts.length === 0) throw new Error('A montage needs at least one highlight');
-  if (parts.some(({ file }) => sameFile(file, target))) {
-    throw new Error('That would replace one of the recordings. Choose another name.');
+  if ([...parts.map(({ file }) => file), ...(music ? [music] : [])].some((file) => sameFile(file, target))) {
+    throw new Error('That would replace one of the files being used. Choose another name.');
   }
+  if (music && (await countAudioTracks(music)) === 0) throw new Error(`No sound in ${music}`);
   const folder = await mkdtemp(join(tmpdir(), 'montage-'));
   try {
     let next = 0;
@@ -100,10 +123,8 @@ export async function makeMontage(
     const list = join(folder, 'list.txt');
     await writeFile(list, parts.map((_, i) => `file ${i}.mkv\n`).join(''));
     const whole = join(folder, 'whole.mp4');
-    await run('ffmpeg', [
-      '-v', 'error', '-nostdin', '-f', 'concat', '-i', list,
-      '-c:v', 'copy', '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', whole,
-    ], () => {});
+    const seconds = parts.reduce((sum, { start, end }) => sum + end - start, 0);
+    await run('ffmpeg', joinArgs(list, seconds, music, whole), () => {});
     // Only a finished montage replaces whatever was there.
     await copyFile(whole, target);
     onProgress?.(++done);

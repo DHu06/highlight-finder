@@ -9,7 +9,8 @@
     "detect": "node src/cli.ts",
     "typecheck": "tsc",
     "label": "node src/label-cli.ts",
-    "score": "node src/score-cli.ts"
+    "score": "node src/score-cli.ts",
+    "montage": "node src/montage-cli.ts"
   },
   "author": "DHu06",
   "type": "module",

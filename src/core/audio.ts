@@ -32,7 +32,7 @@ export function run(command: string, args: string[], onData: (chunk: Buffer) => 
   });
 }
 
-async function countAudioTracks(file: string): Promise<number> {
+export async function countAudioTracks(file: string): Promise<number> {
   let output = '';
   await run(
     'ffprobe',

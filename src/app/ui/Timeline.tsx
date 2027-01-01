@@ -1,5 +1,6 @@
 import { useEffect, useRef, type PointerEvent } from 'react';
-import { clock, type Play } from './plays.ts';
+import type { Play } from '../api.ts';
+import { clock } from './plays.ts';
 
 interface Props {
   video: HTMLVideoElement | null;

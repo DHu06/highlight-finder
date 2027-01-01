@@ -13,6 +13,7 @@ const api = {
   choose: (kind) => ipcRenderer.invoke('choose', kind),
   drop: (files) => ipcRenderer.invoke('drop', files.map((file) => webUtils.getPathForFile(file))),
   onAnalyzed: listen('analyzed'),
+  saveReview: (id, review) => ipcRenderer.send('review', id, review),
   exportCuts: (cuts) => ipcRenderer.invoke('export', cuts),
   onExportProgress: listen('export-progress'),
   reveal: (file) => ipcRenderer.invoke('reveal', file),

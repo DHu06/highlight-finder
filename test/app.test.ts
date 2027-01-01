@@ -1,8 +1,12 @@
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import type { Play } from '../src/app/api.ts';
 import { cutArgs, freeName } from '../src/app/export.ts';
-import { explain, moveEdge, receive, title, type Item, type Play } from '../src/app/ui/plays.ts';
+import { Reviews } from '../src/app/reviews.ts';
+import { explain, moveEdge, receive, resetEdges, title, toItem, type Item } from '../src/app/ui/plays.ts';
 
 const play = (start: number, end: number): Play =>
   ({ start, end, score: 0.5, basis: 'kills', kills: [start + 1], reasons: ['1 kill'], keep: false });
@@ -29,6 +33,32 @@ test('edges stay inside the recording and a second apart', () => {
   assert.equal(moveEdge(p, 'start', 25, 30).start, 19);
   assert.equal(moveEdge(p, 'end', 99, 30).end, 30);
   assert.equal(moveEdge(p, 'end', 3, 30).end, 11);
+});
+
+test('moved edges can be put back, however often they moved', () => {
+  const moved = moveEdge(moveEdge(play(10, 20), 'start', 5, 30), 'end', 25, 30);
+  assert.deepEqual([moved.start, moved.end], [5, 25]);
+  assert.deepEqual(resetEdges(moved), play(10, 20));
+  assert.deepEqual(resetEdges(play(10, 20)), play(10, 20));
+});
+
+test('a review is remembered until the recording changes', (t) => {
+  const folder = mkdtempSync(join(tmpdir(), 'reviews-'));
+  t.after(() => rmSync(folder, { recursive: true }));
+  const [store, video] = [join(folder, 'new', 'reviews.json'), join(folder, 'a.mp4')];
+  writeFileSync(video, 'one');
+  const review = { duration: 30, plays: [{ ...moveEdge(play(10, 20), 'end', 22, 30), keep: true }] };
+  const first = new Reviews(store);
+  assert.equal(first.get(video), undefined);
+  first.set(video, review);
+  first.flush();
+  assert.deepEqual(new Reviews(store).get(video), review);
+  assert.deepEqual(toItem({ id: 3, name: 'a', review }), { id: 3, name: 'a', ...review });
+  writeFileSync(video, 'another recording');
+  assert.equal(new Reviews(store).get(video), undefined);
+  writeFileSync(store, '{"version":1,"rev');
+  writeFileSync(video, 'one');
+  assert.equal(new Reviews(store).get(video), undefined, 'a damaged file is ignored');
 });
 
 test('results land on the right recording, in time order and not kept', () => {

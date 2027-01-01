@@ -1,12 +1,13 @@
 import { app, BrowserWindow, dialog, ipcMain, Menu, protocol, shell, utilityProcess } from 'electron';
 import { createReadStream } from 'node:fs';
-import { basename } from 'node:path';
+import { basename, join } from 'node:path';
 import { Readable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import { listVideos } from '../core/analyze.ts';
 import { isVideo, videoPart } from '../core/video.ts';
-import type { Analyzed, Cut, Exported, Recording } from './api.ts';
+import type { Analyzed, Cut, Exported, Recording, Review } from './api.ts';
 import { exportCut } from './export.ts';
+import { Reviews } from './reviews.ts';
 
 const path = (relative: string) => fileURLToPath(new URL(relative, import.meta.url));
 
@@ -30,6 +31,9 @@ function playVideo(request: Request): Response {
 async function start() {
   Menu.setApplicationMenu(null);
   protocol.handle('recording', playVideo);
+
+  const reviews = new Reviews(join(app.getPath('userData'), 'reviews.json'));
+  app.on('will-quit', () => reviews.flush());
 
   const analyzer = utilityProcess.fork(path('./analyzer.ts'));
   const window = new BrowserWindow({
@@ -59,10 +63,11 @@ async function start() {
   function openRecordings(paths: string[]): Recording[] {
     const added = listVideos(paths)
       .filter((file) => isVideo(file) && !recordings.includes(file))
-      .map((file) => ({ id: recordings.push(file) - 1, name: basename(file), file }));
-    for (const { id } of added) waiting.add(id);
-    if (added.length) analyzer.postMessage(added.map(({ id, file }) => ({ id, file })));
-    return added.map(({ id, name }) => ({ id, name }));
+      .map((file) => ({ id: recordings.push(file) - 1, name: basename(file), file, review: reviews.get(file) }));
+    const unread = added.filter(({ review }) => !review);
+    for (const { id } of unread) waiting.add(id);
+    if (unread.length) analyzer.postMessage(unread.map(({ id, file }) => ({ id, file })));
+    return added.map(({ id, name, review }) => ({ id, name, review }));
   }
 
   ipcMain.handle('initial', () => {
@@ -81,6 +86,12 @@ async function start() {
   });
 
   ipcMain.handle('drop', (_event, paths: string[]) => openRecordings(paths.filter(Boolean)));
+
+  ipcMain.on('review', (_event, id: number, review: Review) => {
+    const file = recordings[id];
+    // The recording may have been moved or deleted since it was opened.
+    try { if (file) reviews.set(file, review); } catch { /* Then there is nothing to remember. */ }
+  });
 
   ipcMain.handle('export', async (_event, cuts: Cut[]): Promise<Exported | null> => {
     const { filePaths: [folder] } = await dialog.showOpenDialog(window, {

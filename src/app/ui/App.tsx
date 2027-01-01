@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { Api, Recording } from '../api.ts';
-import { clock, explain, moveEdge, plural, receive, title, type Item, type Play } from './plays.ts';
+import type { Api, Play, Recording } from '../api.ts';
+import { clock, explain, moveEdge, plural, receive, resetEdges, title, toItem, type Item } from './plays.ts';
 import { Timeline } from './Timeline.tsx';
 
 declare global {
@@ -56,7 +56,7 @@ export function App() {
       const added = await request;
       if (added.length === 0) { setMessage({ text: emptyText, isError: false }); return; }
       setMessage({ text: '', isError: false });
-      setItems((old) => [...old, ...added.map((recording) => ({ ...recording, plays: [] }))]);
+      setItems((old) => [...old, ...added.map(toItem)]);
       setCurrentId((old) => (old === -1 ? added[0]!.id : old));
     } catch (error) {
       setMessage({ text: explain((error as Error).message), isError: true });
@@ -70,6 +70,16 @@ export function App() {
     void add(window.api.initial());
     return () => { stopResults(); stopProgress(); };
   }, [add]);
+
+  /** The last version of each recording's highlights that was sent off to be remembered. */
+  const saved = useRef(new Map<number, Play[]>());
+  useEffect(() => {
+    for (const { id, duration: seconds, plays: now } of items) {
+      if (seconds === undefined || saved.current.get(id) === now) continue;
+      saved.current.set(id, now);
+      window.api.saveReview(id, { duration: seconds, plays: now });
+    }
+  }, [items]);
 
   const pauseAtEnd = (player: HTMLVideoElement) => {
     if (stopAt.current === null || player.currentTime < stopAt.current) return;
@@ -157,6 +167,7 @@ export function App() {
     k: () => change(selected, (p) => ({ ...p, keep: !p.keep })),
     i: () => { if (video) setEdge('start', video.currentTime); },
     o: () => { if (video) setEdge('end', video.currentTime); },
+    r: () => change(selected, resetEdges),
     z: () => { if (play) setZoom(zoom ? null : around(play)); },
   };
   const latestKeys = useRef(keys);
@@ -285,6 +296,7 @@ export function App() {
           <Clock video={video} duration={duration} />
           <button disabled={!play} onClick={keys.i}>Set start<kbd>I</kbd></button>
           <button disabled={!play} onClick={keys.o}>Set end<kbd>O</kbd></button>
+          <button disabled={!play?.found} onClick={keys.r}>Reset<kbd>R</kbd></button>
           <button disabled={!play} onClick={keys.k}>{play?.keep ? 'Don’t keep' : 'Keep'}<kbd>K</kbd></button>
           <button disabled={!play} onClick={keys.z}>{zoom ? 'Show all' : 'Zoom in'}<kbd>Z</kbd></button>
           <div className="gap" />

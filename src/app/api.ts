@@ -4,6 +4,21 @@ import type { Highlight } from '../core/detect.ts';
 export interface Recording {
   id: number;
   name: string;
+  /** What is remembered from last time, when this recording was reviewed before. */
+  review?: Review;
+}
+
+/** A highlight the finder suggested, with the user's changes. */
+export interface Play extends Highlight {
+  keep: boolean;
+  /** Where the finder put the edges, once the user has moved them. */
+  found?: { start: number; end: number };
+}
+
+export interface Review {
+  duration: number;
+  /** In the order they happen. */
+  plays: Play[];
 }
 
 /** News about a recording: how far reading has got (0 to 1), what was found, or what went wrong. */
@@ -30,6 +45,8 @@ export interface Api {
   choose(kind: 'files' | 'folder'): Promise<Recording[]>;
   drop(files: File[]): Promise<Recording[]>;
   onAnalyzed(listener: (result: Analyzed) => void): () => void;
+  /** Remembers a recording's highlights for next time. */
+  saveReview(id: number, review: Review): void;
   /** Asks where to save, then saves each cut. Null when the user cancels. */
   exportCuts(cuts: Cut[]): Promise<Exported | null>;
   onExportProgress(listener: (done: number) => void): () => void;

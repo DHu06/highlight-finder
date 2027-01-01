@@ -1,12 +1,8 @@
-import type { Highlight } from '../../core/detect.ts';
-import type { Analyzed, Recording } from '../api.ts';
+import type { Analyzed, Play, Recording } from '../api.ts';
 
-/** A highlight the finder suggested, with the user's changes. */
-export interface Play extends Highlight {
-  keep: boolean;
-}
-
-export interface Item extends Recording {
+export interface Item {
+  id: number;
+  name: string;
   /** Missing while the recording is still being read. */
   duration?: number;
   error?: string;
@@ -30,6 +26,10 @@ export function title(name: string): string {
   return when.toLocaleString(undefined, { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
 }
 
+export function toItem({ id, name, review }: Recording): Item {
+  return { id, name, duration: review?.duration, plays: review?.plays ?? [] };
+}
+
 export function receive(items: Item[], result: Analyzed): Item[] {
   return items.map((item) => {
     if (item.id !== result.id) return item;
@@ -49,7 +49,13 @@ export function explain(message: string): string {
 
 /** Moves one end of a play, keeping it inside the recording and at least a second long. */
 export function moveEdge(play: Play, edge: 'start' | 'end', time: number, duration: number): Play {
+  const moved = { ...play, found: play.found ?? { start: play.start, end: play.end } };
   return edge === 'start'
-    ? { ...play, start: Math.max(0, Math.min(time, play.end - MIN_SECONDS)) }
-    : { ...play, end: Math.min(duration, Math.max(time, play.start + MIN_SECONDS)) };
+    ? { ...moved, start: Math.max(0, Math.min(time, play.end - MIN_SECONDS)) }
+    : { ...moved, end: Math.min(duration, Math.max(time, play.start + MIN_SECONDS)) };
+}
+
+/** Puts both ends back where the finder had them. */
+export function resetEdges({ found, ...play }: Play): Play {
+  return { ...play, ...found };
 }

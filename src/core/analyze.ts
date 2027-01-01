@@ -1,9 +1,8 @@
 import { readdirSync, statSync } from 'node:fs';
-import { availableParallelism } from 'node:os';
 import { join, resolve } from 'node:path';
 import { FRAME_SECONDS, readLevels } from './audio.ts';
 import { findHighlights, type Highlight } from './detect.ts';
-import { readOwnKills } from './killfeed.ts';
+import { READERS, readOwnKills } from './killfeed.ts';
 
 export type Result =
   | { file: string; duration: number; highlights: Highlight[] }
@@ -22,9 +21,9 @@ export function listVideos(paths: string[]): string[] {
   return [...new Set(files.map((file) => resolve(file)))];
 }
 
-async function analyze(file: string): Promise<Result> {
+async function analyze(file: string, onProgress?: (share: number) => void): Promise<Result> {
   try {
-    const [levels, kills] = await Promise.all([readLevels(file), readOwnKills(file)]);
+    const [levels, kills] = await Promise.all([readLevels(file), readOwnKills(file, onProgress)]);
     const duration = levels.game.level.length * FRAME_SECONDS;
     return { file, duration, highlights: findHighlights(levels, kills) };
   } catch (error) {
@@ -32,18 +31,25 @@ async function analyze(file: string): Promise<Result> {
   }
 }
 
-/** Analyzes several files at once and returns results in the order given. */
-export async function analyzeAll(files: string[]): Promise<Result[]> {
+/**
+ * Analyzes several files at once and returns results in the order given.
+ * `onResult` hears about each one as soon as it is ready, and `onProgress` about long ones on the way.
+ */
+export async function analyzeAll(
+  files: string[],
+  onResult?: (index: number, result: Result) => void,
+  onProgress?: (index: number, share: number) => void,
+): Promise<Result[]> {
   const results: Result[] = new Array(files.length);
   let next = 0;
   const worker = async () => {
     while (next < files.length) {
       const index = next++;
-      results[index] = await analyze(files[index]!);
+      const result = await analyze(files[index]!, (share) => onProgress?.(index, share));
+      results[index] = result;
+      onResult?.(index, result);
     }
   };
-  // Each file uses about three threads, so leave some of the computer free.
-  const workers = Math.max(1, Math.min(6, Math.floor(availableParallelism() / 3)));
-  await Promise.all(Array.from({ length: workers }, worker));
+  await Promise.all(Array.from({ length: READERS }, worker));
   return results;
 }

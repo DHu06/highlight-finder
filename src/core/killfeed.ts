@@ -1,3 +1,4 @@
+import { availableParallelism } from 'node:os';
 import { run } from './audio.ts';
 
 /**
@@ -195,12 +196,44 @@ export function killTimes(frames: Banner[][], secondsPerFrame: number): number[]
   });
   return times.sort((a, b) => a - b);
 }
-/** Own-kill banners for every sampled frame of a recording. */
-export async function readBanners(file: string): Promise<Banner[][]> {
+
+/** Long recordings are read in parts of this many seconds, several at once. */
+const PART_SECONDS = 120;
+/** Each FFmpeg keeps about three threads busy here, so leave some of the computer free. */
+export const READERS = Math.max(1, Math.min(6, Math.floor(availableParallelism() / 3)));
+
+let reading = 0;
+const waiting: (() => void)[] = [];
+
+/** Runs a job once fewer than READERS others are running, across all files. */
+async function whenFree<T>(job: () => Promise<T>): Promise<T> {
+  if (reading >= READERS) await new Promise<void>((ready) => waiting.push(ready));
+  else reading++;
+  try {
+    return await job();
+  } finally {
+    const next = waiting.shift();
+    if (next) next(); // Hands this place straight over.
+    else reading--;
+  }
+}
+
+async function readDuration(file: string): Promise<number> {
+  let output = '';
+  await run(
+    'ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', file],
+    (chunk) => (output += chunk.toString()),
+  );
+  return Number(output);
+}
+
+/** Own-kill banners for every sampled frame of a recording, or of one part of it. */
+async function readFrames(file: string, part?: { from: number; seconds: number }): Promise<Banner[][]> {
   const { x, y, width, height } = FEED;
   const filter =
-    `fps=${SAMPLES_PER_SECOND},` +
+    `fps=${SAMPLES_PER_SECOND}${part ? ':start_time=0' : ''},` +
     `crop=iw*${width}/1920:ih*${height}/1080:iw*${x}/1920:ih*${y}/1080,scale=${width}:${height}`;
+  const seek = part ? ['-ss', String(part.from), '-t', String(part.seconds)] : [];
   const frameBytes = width * height * 3;
   const frames: Banner[][] = [];
   const frame = Buffer.alloc(frameBytes);
@@ -208,7 +241,7 @@ export async function readBanners(file: string): Promise<Banner[][]> {
   await run(
     'ffmpeg',
     // Medal writes a keyframe every 0.4 s, so decoding only those is enough and much faster.
-    ['-v', 'error', '-nostdin', '-threads', '2', '-skip_frame', 'nokey', '-i', file, '-an',
+    ['-v', 'error', '-nostdin', '-threads', '2', '-skip_frame', 'nokey', ...seek, '-i', file, '-an',
       '-vf', filter, '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'],
     (chunk) => {
       let used = 0;
@@ -226,6 +259,26 @@ export async function readBanners(file: string): Promise<Banner[][]> {
   return frames;
 }
 
-export async function readOwnKills(file: string): Promise<number[]> {
-  return killTimes(await readBanners(file), 1 / SAMPLES_PER_SECOND);
+/** `onProgress` hears how much of a long recording has been read, from 0 to 1. */
+export async function readBanners(file: string, onProgress?: (share: number) => void): Promise<Banner[][]> {
+  const duration = await readDuration(file);
+  if (!(duration > 1.5 * PART_SECONDS)) return whenFree(() => readFrames(file));
+  const count = Math.ceil(duration / PART_SECONDS);
+  const framesPerPart = PART_SECONDS * SAMPLES_PER_SECOND;
+  let done = 0;
+  const parts = await Promise.all(Array.from({ length: count }, async (_, i) => {
+    const frames = await whenFree(() => readFrames(file, { from: i * PART_SECONDS, seconds: PART_SECONDS }));
+    onProgress?.(++done / count);
+    // A part can come out a frame short or long. Even it out so later kills keep their times.
+    if (i < count - 1) {
+      while (frames.length < framesPerPart) frames.push([]);
+      frames.length = framesPerPart;
+    }
+    return frames;
+  }));
+  return parts.flat();
+}
+
+export async function readOwnKills(file: string, onProgress?: (share: number) => void): Promise<number[]> {
+  return killTimes(await readBanners(file, onProgress), 1 / SAMPLES_PER_SECOND);
 }

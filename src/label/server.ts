@@ -1,14 +1,10 @@
-import { createReadStream, readFileSync, statSync } from 'node:fs';
+import { createReadStream, readFileSync } from 'node:fs';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
-import { basename, extname } from 'node:path';
+import { basename } from 'node:path';
 import { readOwnKills } from '../core/killfeed.ts';
+import { videoPart } from '../core/video.ts';
 import { loadLabels, parseClipLabels, saveLabels } from './store.ts';
 
-const TYPES: Record<string, string> = {
-  '.mp4': 'video/mp4',
-  '.mov': 'video/quicktime',
-  '.mkv': 'video/x-matroska',
-};
 const MAX_BODY = 100_000;
 
 async function readJson(request: IncomingMessage): Promise<unknown> {
@@ -20,26 +16,15 @@ async function readJson(request: IncomingMessage): Promise<unknown> {
   return JSON.parse(body);
 }
 
-/** Sends a video, or the part of it the browser asked for, which is what makes seeking work. */
+/** Sends a video, or the part of it the browser asked for. */
 function sendVideo(request: IncomingMessage, response: ServerResponse, file: string): void {
-  const { size } = statSync(file);
-  const headers = {
-    'Content-Type': TYPES[extname(file).toLowerCase()] ?? 'application/octet-stream',
-    'Accept-Ranges': 'bytes',
-  };
-  const range = /^bytes=(\d+)-(\d*)$/.exec(request.headers.range ?? '');
-  const start = range ? Number(range[1]) : 0;
-  const end = range?.[2] ? Math.min(Number(range[2]), size - 1) : size - 1;
-  if (start > end) {
-    response.writeHead(416, { 'Content-Range': `bytes */${size}` }).end();
+  const { status, headers, bytes } = videoPart(file, request.headers.range);
+  response.writeHead(status, headers);
+  if (!bytes) {
+    response.end();
     return;
   }
-  response.writeHead(range ? 206 : 200, {
-    ...headers,
-    'Content-Length': end - start + 1,
-    ...(range && { 'Content-Range': `bytes ${start}-${end}/${size}` }),
-  });
-  const stream = createReadStream(file, { start, end });
+  const stream = createReadStream(file, bytes);
   stream.on('error', () => response.destroy());
   // The browser drops requests all the time while seeking.
   response.on('close', () => stream.destroy());

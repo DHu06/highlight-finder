@@ -2,7 +2,9 @@
   "name": "highlight-finder",
   "version": "1.0.0",
   "description": "Finds the best moments in Valorant recordings by reading the kill feed",
+  "main": "src/app/main.ts",
   "scripts": {
+    "start": "vite build --logLevel warn && electron .",
     "test": "node --test",
     "detect": "node src/cli.ts",
     "typecheck": "tsc",

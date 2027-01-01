@@ -13,14 +13,29 @@ clip.mp4 (30s)
   0.0-3.8s  score 0.45  [kills] 2 kills in 1s; voices louder than usual
 ```
 
-**Status:** finding, marking and scoring work from the command line. A desktop app for reviewing and
-exporting the highlights is next.
-
 ## Run it
 
 You need [Node.js](https://nodejs.org) 26 and [FFmpeg](https://ffmpeg.org) on your PATH. It has been built
-and tested on Windows 11 with clips recorded by Medal. The commands below use no npm packages, so there is
-nothing to install first.
+and tested on Windows 11 with clips recorded by Medal.
+
+### The app
+
+```
+npm install
+npm start
+```
+
+Open or drop in recordings, and the app lists the highlights it found, best first. Play them with the up and
+down arrows, move their edges on the timeline, tick the ones you want and export them as clips.
+
+- Exports are copied, not re-encoded, so they take about a second and lose no quality. A copy has to begin at
+  a full frame, so a clip can start up to 0.4 seconds early.
+- Exported clips keep the full sound mix and leave out the separate voice and mic tracks.
+- Your recordings are never changed.
+
+### The command line
+
+This needs no npm packages, so it runs without `npm install`.
 
 ```
 npm run detect -- "C:\Medal\Clips\Valorant"    # a folder, or one or more videos
@@ -40,8 +55,9 @@ npm run detect -- match.mp4 --json             # the same, as JSON
 4. **Pick the plays** ([detect.ts](src/core/detect.ts)). Kills within 10 seconds of each other form one play.
    More kills rank higher, and loud voices break ties. If no kills are found, loud moments are used instead.
 
-Medal writes a full frame every 0.4 seconds, so only those are decoded for the kill feed. A 30-second clip
-takes about 1.5 seconds on the computer it was built on.
+Medal writes a full frame every 0.4 seconds, so only those are decoded for the kill feed. Recordings over
+3 minutes are read in 2-minute parts, several at once. On the computer it was built on (16 threads), that cut
+a 40-minute recording from about 2 minutes to 30 seconds and found the same kills at the same times.
 
 The first version used only sound, and marked almost the whole of every clip as a highlight. That is why
 the kill feed comes first now and sound is the fallback.
@@ -81,12 +97,13 @@ marking comes before any tuning.
 - Otherwise, kill times are accurate to about 0.4 seconds, and depend on frequent full frames, as Medal writes.
 - It ranks plays by the number of kills, so it can't yet tell a great single kill from an ordinary one.
 - The sound fallback is much less reliable than kills.
-- It has been tried on short clips, not on full matches.
+- It has been tried on short clips, and on a 40-minute recording made by joining them, but not on a real match.
+- The app doesn't remember your changes after you close it.
 
 ## Development
 
 ```
-npm install          # only needed for type checking and the coming desktop app
+npm install
 npm test
 npm run typecheck
 ```
@@ -94,6 +111,7 @@ npm run typecheck
 | Path | What it does |
 |---|---|
 | `src/core` | Reading kills and sound, picking plays, comparing with marks |
+| `src/app` | The desktop app: `main.ts` runs it, `analyzer.ts` reads recordings in its own process, `ui` is the window |
 | `src/label` | The marking page and its local server |
 | `src/*-cli.ts`, `src/cli.ts` | The commands |
 | `test` | Tests, run with Node's built-in test runner |

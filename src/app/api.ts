@@ -1,0 +1,38 @@
+import type { Highlight } from '../core/detect.ts';
+
+/** What the window and the rest of the app say to each other. */
+export interface Recording {
+  id: number;
+  name: string;
+}
+
+/** News about a recording: how far reading has got (0 to 1), what was found, or what went wrong. */
+export type Analyzed = { id: number } & (
+  { progress: number } | { duration: number; highlights: Highlight[] } | { error: string }
+);
+
+/** A part of a recording to save as its own clip. */
+export interface Cut {
+  id: number;
+  start: number;
+  end: number;
+}
+
+export interface Exported {
+  files: string[];
+  errors: string[];
+}
+
+export interface Api {
+  /** Recordings named when the app was started. */
+  initial(): Promise<Recording[]>;
+  /** Asks the user for videos or a folder. Returns only recordings that were not open yet. */
+  choose(kind: 'files' | 'folder'): Promise<Recording[]>;
+  drop(files: File[]): Promise<Recording[]>;
+  onAnalyzed(listener: (result: Analyzed) => void): () => void;
+  /** Asks where to save, then saves each cut. Null when the user cancels. */
+  exportCuts(cuts: Cut[]): Promise<Exported | null>;
+  onExportProgress(listener: (done: number) => void): () => void;
+  /** Shows an exported clip in its folder. */
+  reveal(file: string): Promise<void>;
+}
